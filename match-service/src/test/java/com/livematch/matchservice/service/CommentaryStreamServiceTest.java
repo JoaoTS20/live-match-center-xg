@@ -2,8 +2,11 @@ package com.livematch.matchservice.service;
 
 import com.livematch.matchservice.dto.MatchCommentaryEvent;
 import com.livematch.matchservice.entity.EventType;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Spy;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Instant;
@@ -16,9 +19,12 @@ class CommentaryStreamServiceTest {
 
     private CommentaryStreamService service;
 
+    @Spy
+    private MeterRegistry meterRegistry = new SimpleMeterRegistry();
+
     @BeforeEach
     void setUp() {
-        service = new CommentaryStreamService();
+        service = new CommentaryStreamService(meterRegistry);
     }
 
     private MatchCommentaryEvent sampleCommentary(String matchId) {

@@ -9,6 +9,7 @@ from app.kafka.producer import CommentaryProducer
 from app.schemas.event import MatchEvent, MatchCommentary
 from app.services.xg_model import calculate_xg
 from app.services.narrator import generate_commentary
+from app.metrics.metrics import EVENTS_PROCESSED, XG_VALUE
 
 logger = logging.getLogger("narrator-worker")
 
@@ -58,14 +59,18 @@ async def consume_events() -> None:
                 continue
             if event.event_type in ("SHOT", "GOAL"):
                 xg = calculate_xg(event.x, event.y)
+                XG_VALUE.observe(xg)
                 try:
                     commentary = await generate_commentary(event, xg)
+                    mode = "gemini" if settings.gemini_api_key else "fallback"
                 except Exception as exc:
                     logger.error("Failed to generate commentary for %s: %s", event.id, exc)
-                    commentary = f"{event.minute}' {event.player_name} ({event.team}) — {event.event_type} (xG: {xg:.2f})" 
+                    commentary = f"{event.minute}' {event.player_name} ({event.team}) — {event.event_type} (xG: {xg:.2f})"
+                    mode = "error_fallback"
 
                 match_commentary = MatchCommentary.from_event(event, xg, commentary)
                 await producer.publish(match_commentary)
+                EVENTS_PROCESSED.labels(event_type=event.event_type, mode=mode).inc()
 
                 logger.info(
                     "\n[%s] %d' %s (%s) | xG: %.4f\n🎙️  %s",
