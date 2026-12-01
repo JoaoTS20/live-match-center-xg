@@ -1,6 +1,8 @@
 package com.livematch.matchservice.service;
 
 import com.livematch.matchservice.dto.MatchCommentaryEvent;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,6 +22,14 @@ public class CommentaryStreamService {
     private static final Logger log = LoggerFactory.getLogger(CommentaryStreamService.class);
 
     private final Map<String, CopyOnWriteArrayList<SseEmitter>> emittersByMatch = new ConcurrentHashMap<>();
+
+    public CommentaryStreamService(MeterRegistry meterRegistry) {
+        Gauge.builder("match_sse_active_connections", emittersByMatch,
+                        map -> map.values().stream().mapToInt(List::size).sum())
+                .description("Number of active SSE client connections on this pod")
+                .register(meterRegistry);
+    }
+
 
     public SseEmitter subscribe(String matchId) {
         SseEmitter emitter = new SseEmitter(0L); // No server-side timeout

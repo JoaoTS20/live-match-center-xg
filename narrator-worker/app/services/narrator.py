@@ -1,11 +1,13 @@
 import logging
 import httpx
+import time
 from google import genai
 from google.genai import types
 
 from app.core.config import settings
 from app.schemas.event import MatchEvent
 from functools import lru_cache
+from app.metrics.metrics import GEMINI_LATENCY, GEMINI_ERRORS
 
 logger = logging.getLogger("narrator-worker")
 
@@ -73,5 +75,22 @@ async def generate_commentary(event: MatchEvent, xg: float) -> str:
             temperature=0.7,
         ),
     )
-    response = await chat.send_message(prompt)
+
+    start = time.perf_counter()
+    try:
+        response = await chat.send_message(prompt)
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        if code == 429:
+            reason = "rate_limited"
+        elif code == 503:
+            reason = "overloaded"
+        elif code is not None:
+            reason = "api_error"
+        else:
+            reason = "unexpected"
+        GEMINI_ERRORS.labels(reason=reason).inc()
+        raise
+    GEMINI_LATENCY.observe(time.perf_counter() - start)
     return (response.text or "").strip()
+
