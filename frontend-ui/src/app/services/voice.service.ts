@@ -16,7 +16,7 @@ export class VoiceService {
 
     const utterance = new SpeechSynthesisUtterance(text);
     // Match the language your Gemini prompt generates (e.g. 'en-US' or 'pt-PT')
-    utterance.lang = 'en-UK';
+    utterance.lang = 'en-US';
     utterance.rate = 1.05; // Slightly brisker commentator cadence
 
     window.speechSynthesis.speak(utterance);
