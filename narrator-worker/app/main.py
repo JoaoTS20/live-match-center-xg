@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from app.api.routes import router
 from app.kafka.consumer import consume_events
+from prometheus_fastapi_instrumentator import Instrumentator
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,4 +25,5 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Narrator Worker", lifespan=lifespan)
+Instrumentator().instrument(app).expose(app)
 app.include_router(router)
