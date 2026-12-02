@@ -7,12 +7,15 @@ import com.livematch.matchservice.entity.EventType;
 import com.livematch.matchservice.entity.MatchEvent;
 import com.livematch.matchservice.kafka.MatchEventProducer;
 import com.livematch.matchservice.repository.MatchEventRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -37,11 +40,14 @@ public class MatchEventServiceTest {
     @Mock
     private Cache cache;
 
+    @Spy
+    private MeterRegistry meterRegistry = new SimpleMeterRegistry();
+
     private MatchEventService service;
 
     @BeforeEach
     void setUp() {
-        service = new MatchEventService(repository, producer, cacheManager);
+        service = new MatchEventService(repository, producer, cacheManager, meterRegistry);
     }
 
     private MatchEventRequest sampleRequest() {

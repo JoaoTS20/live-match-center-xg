@@ -2,7 +2,7 @@
 
 [![CI/CD Pipeline](https://github.com/JoaoTS20/live-match-center-xg/actions/workflows/ci.yml/badge.svg)](https://github.com/JoaoTS20/live-match-center-xg/actions/workflows/ci.yml)
 
-An event-driven football telemetry platform that ingests live pitch events, calculates Expected Goals (xG) in real time, generates context-aware AI play-by-play commentary using match history, and streams updates to connected browsers over Server-Sent Events (SSE).
+An event-driven football telemetry platform that ingests live pitch events, calculates Expected Goals (xG) in real time, generates context-aware AI play-by-play commentary using match history, and streams updates to connected browsers over Server-Sent Events (SSE) with automated voice narration.
 
 ---
 
@@ -24,6 +24,10 @@ flowchart LR
 
     Kafka -->|Per-Pod Consumer Group| MatchService
     MatchService -->|SSE Push| Nginx
+
+    Prometheus["Prometheus (:9090)"] -.->|Scrape /actuator/prometheus| MatchService
+    Prometheus -.->|Scrape /metrics| Narrator
+    Grafana["Grafana (:3000)"] -.->|PromQL| Prometheus
 ```
 
 ### Event Lifecycle
@@ -38,12 +42,13 @@ flowchart LR
 
 | Component | Technology | Responsibility |
 | :--- | :--- | :--- |
-| **`frontend-ui`** | Angular, RxJS, Nginx | Interactive football pitch, event submission, reverse proxy, auto-reconnecting SSE feed |
-| **`match-service`** | Java, Spring Boot, JPA, Spring Cache, Actuator | Event ingestion API, PostgreSQL persistence, Redis cache management, Kafka producer & SSE fan-out |
-| **`narrator-worker`** | Python, FastAPI, `aiokafka`, `httpx`, `google-genai` | Async Kafka worker, xG calculation, LLM tool-calling commentary agent, consumer-aware health probe |
+| **`frontend-ui`** | Angular, RxJS, Web Speech API, Nginx | Interactive football pitch, event submission, reverse proxy, auto-reconnecting SSE feed & browser voice narration |
+| **`match-service`** | Java, Spring Boot, JPA, Spring Cache, Actuator, Micrometer | Event ingestion API, PostgreSQL persistence, Redis cache management, Kafka producer, SSE fan-out & Prometheus metrics |
+| **`narrator-worker`** | Python, FastAPI, `aiokafka`, `httpx`, `google-genai`, `prometheus-fastapi-instrumentator` | Async Kafka worker, xG calculation, LLM tool-calling commentary agent, consumer-aware health probe & Prometheus metrics |
 | **Database** | PostgreSQL 16 | System of record for match timelines (`StatefulSet` + Persistent Volume in Kubernetes) |
 | **Cache** | Redis 7 | Cache-Aside layer for fast timeline lookups with graceful DB fallback on outages |
-| **Message Broker** | Apache Kafka 3.9 | Decoupled event streaming (`match-events` and `match-commentary` topics) |
+| **Message Broker** | Apache Kafka 3.8 | Decoupled event streaming (`match-events` and `match-commentary` topics) |
+| **Observability** | Prometheus & Grafana | 10s metrics scraping, custom xG/SSE/Gemini telemetry, and auto-provisioned 10-panel dashboard |
 | **Orchestration** | Docker Compose & Kubernetes | Local multi-container dev stack and production-style K8s manifests (`live-match-center`) |
 
 ---
@@ -55,7 +60,7 @@ flowchart LR
 * **Horizontal SSE Scaling**: Using `spring.kafka.consumer.group-id=match-service-sse-${HOSTNAME:local}` ensures every scaled replica of `match-service` receives all commentary broadcasts regardless of which pod holds a user's SSE stream.
 * **Zero-Downtime Rollouts**: `match-service` combines `server.shutdown=graceful`, `@PreDestroy` SSE stream completion, and Kubernetes `RollingUpdate` (`maxUnavailable: 0`, `maxSurge: 1`) with 3-tier `startup`/`readiness`/`liveness` probes.
 * **Self-Healing Worker & Client**: `narrator-worker`'s `/health` endpoint returns `503` if the background Kafka consumer task exits (triggering Kubernetes restarts), and Angular's `EventSource` pipes through RxJS `retry({ delay: 3000 })` to survive upstream restarts without a page reload.
-* **Fallback Narration Mode**: If `GEMINI_API_KEY` is omitted, `narrator-worker` automatically degrades to deterministic template commentary so the pipeline runs end-to-end without external credentials.
+* **Fallback Narration & Error Resilience**: If `GEMINI_API_KEY` is omitted—or if the Gemini API returns transient errors (such as `429` rate limits or `503` overloaded responses)—`narrator-worker` automatically degrades to deterministic template commentary so the SSE stream continues uninterrupted, while recording failures in `narrator_gemini_errors_total` without polluting `narrator_gemini_latency_seconds`.
 
 ---
 
@@ -66,6 +71,8 @@ flowchart LR
 * *(Optional for Kubernetes)* Local Kubernetes cluster (e.g., Docker Desktop Kubernetes) and `kubectl`
 * *(Optional for AI commentary)* A Google Gemini API key
 
+> **Note:** Both Docker Compose and Kubernetes expose ports `4200`, `9090`, and `3000`. Run one stack at a time (e.g., `make down` before `make k8s-up`, or `make k8s-down` before `docker compose up`).
+
 ---
 
 ### Option 1: Docker Compose (Fastest Local Dev)
@@ -75,12 +82,14 @@ flowchart LR
    cp .env.example .env
    # Add your GEMINI_API_KEY to .env (or leave blank for fallback commentary)
    ```
-2. **Build and start all 6 services:**
+2. **Build and start all 8 services:**
    ```bash
    docker compose up -d --build
    ```
-3. **Open the application:**
-   Go to **`http://localhost:4200`**, click anywhere on the pitch, and submit a `SHOT` or `GOAL`.
+3. **Open the application and monitoring UIs:**
+   * **Match Center UI:** **`http://localhost:4200`** — click anywhere on the pitch and submit a `SHOT` or `GOAL`
+   * **Prometheus:** **`http://localhost:9090`**
+   * **Grafana:** **`http://localhost:3000`** (`admin` / `admin`)
 4. **Stop the stack:**
    ```bash
    make down
@@ -100,12 +109,14 @@ flowchart LR
    make k8s-build
    make k8s-up
    ```
-3. **Wait for all 6 workloads to reach `1/1 Running`:**
+3. **Wait for all 8 workloads to reach `1/1 Running`:**
    ```bash
    make k8s-watch
    ```
-4. **Open the application:**
-   Go to **`http://localhost:4200`** (exposed via the `frontend-ui` `LoadBalancer` service).
+4. **Open the application and monitoring UIs** (exposed via `LoadBalancer` services):
+   * **Match Center UI:** **`http://localhost:4200`**
+   * **Prometheus:** **`http://localhost:9090`**
+   * **Grafana:** **`http://localhost:3000`** (`admin` / `admin`)
 5. **Tear down the cluster resources when finished:**
    ```bash
    make k8s-down
@@ -121,7 +132,29 @@ flowchart LR
 | `match-service` | `GET /api/v1/events/{matchId}` | Fetch chronologically ordered match timeline (Redis Cache-Aside) |
 | `match-service` | `GET /api/v1/matches/{matchId}/stream` | Subscribe to live AI commentary via SSE |
 | `match-service` | `GET /actuator/health/{liveness,readiness}` | Spring Boot Kubernetes health probes |
+| `match-service` | `GET /actuator/prometheus` | Prometheus metrics endpoint (JVM, HTTP, Redis cache stats, custom metrics) |
 | `narrator-worker` | `GET /health` | Consumer-task-aware liveness/readiness probe (port `8001`) |
+| `narrator-worker` | `GET /metrics` | Prometheus metrics endpoint (FastAPI HTTP metrics + custom xG & Gemini metrics) |
+
+---
+
+## Observability
+
+Both Docker Compose (via `monitoring/`) and Kubernetes (via standalone `ConfigMap`s in `k8s/`) run **Prometheus** (10s scrape interval, 24h retention) and **Grafana** with an auto-provisioned Prometheus datasource and the **Live Match Center — Observability** dashboard.
+
+* **Prometheus Targets:** `http://localhost:9090/targets`
+* **Grafana Dashboard:** `http://localhost:3000` (`admin` / `admin` → **Dashboards → Live Match Center — Observability**)
+
+### Custom Metrics
+
+| Service | Metric | Type | Labels | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `match-service` | `match_events_ingested_total` | Counter | `type` | Total number of match events ingested |
+| `match-service` | `match_sse_active_connections` | Gauge | — | Number of active SSE client connections per pod |
+| `narrator-worker` | `narrator_events_processed_total` | Counter | `event_type`, `mode` | Total number of match events narrated (`gemini`, `fallback`, `error_fallback`) |
+| `narrator-worker` | `narrator_xg_value` | Histogram | — | Distribution of Expected Goals (xG) values for analysed shots |
+| `narrator-worker` | `narrator_gemini_latency_seconds` | Histogram | — | Latency of successful Google Gemini API calls in seconds |
+| `narrator-worker` | `narrator_gemini_errors_total` | Counter | `reason` | Failed Google Gemini API calls by reason (`rate_limited`, `overloaded`, `api_error`, `unexpected`) |
 
 ---
 
@@ -135,8 +168,8 @@ cd match-service && ./mvnw test
 # Python / FastAPI (narrator-worker)
 cd narrator-worker && pytest -v
 
-# Angular production build check (frontend-ui)
-cd frontend-ui && npm run build
+# Angular unit tests & production build check (frontend-ui)
+cd frontend-ui && npm test && npm run build
 ```
 
 ### `Makefile` Shortcuts
@@ -160,8 +193,9 @@ cd frontend-ui && npm run build
 ├── match-service/            # Spring Boot ingestion, persistence, Redis cache & SSE service
 ├── narrator-worker/          # FastAPI async Kafka consumer, xG model & Gemini narrator
 ├── frontend-ui/              # Angular interactive pitch UI + Nginx reverse proxy
-├── k8s/                      # Kubernetes manifests (Namespace, ConfigMap, StatefulSet, Deployments)
+├── monitoring/               # Prometheus & Grafana provisioning configs for Docker Compose
+├── k8s/                      # Kubernetes manifests (apps, DB, Redis, Kafka, Prometheus, Grafana)
 │   └── templates/            # Safe git-tracked secrets template
-├── docker-compose.yml        # Local 6-container development environment
+├── docker-compose.yml        # Local 8-container development environment
 └── Makefile                  # Convenience targets for Docker Compose & Kubernetes
 ```
