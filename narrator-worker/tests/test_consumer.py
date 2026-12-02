@@ -100,3 +100,31 @@ def test_consume_events_publishes_fallback_on_narrator_error(monkeypatch) -> Non
     published = fake_producer.publish.call_args.args[0]
     assert "72' Trincao (Sporting)" in published.commentary
     assert "GOAL" in published.commentary
+
+
+def test_consume_events_continues_when_publish_fails(monkeypatch) -> None:
+    fake_consumer = FakeKafkaConsumer([
+        SimpleNamespace(value=_event_bytes("SHOT")),
+        SimpleNamespace(value=_event_bytes("GOAL")),
+    ])
+    fake_producer = AsyncMock()
+    fake_producer.publish.side_effect = [RuntimeError("Kafka down"), None]
+
+    monkeypatch.setattr(
+        "app.kafka.consumer.AIOKafkaConsumer",
+        MagicMock(return_value=fake_consumer),
+    )
+    monkeypatch.setattr(
+        "app.kafka.consumer.CommentaryProducer",
+        MagicMock(return_value=fake_producer),
+    )
+    monkeypatch.setattr(
+        "app.kafka.consumer.generate_commentary",
+        AsyncMock(return_value="Chance!"),
+    )
+
+    asyncio.run(consume_events())
+
+    assert fake_producer.publish.await_count == 2
+    fake_consumer.stop.assert_awaited_once()
+    fake_producer.stop.assert_awaited_once()

@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import quote
 import httpx
 import time
 from google import genai
@@ -21,6 +22,12 @@ SYSTEM_INSTRUCTION = (
     "If match history is unavailable, narrate the current event without guessing earlier events."
 )
 
+def _fallback_commentary(event: MatchEvent, xg: float) -> str:
+    return (
+        f"{event.minute}' — {event.player_name} ({event.team}) "
+        f"fires a {event.event_type} (xG: {xg:.2f})!"
+    )
+
 @lru_cache(maxsize=1)
 def _get_genai_client(api_key: str) -> genai.Client:
     return genai.Client(api_key=api_key)
@@ -30,7 +37,7 @@ async def get_match_history(match_id: str) -> dict:
     Tool: Fetches all previous events for a given match from match-service
     so the narrator can reference match momentum, prior shots, or goals.
     """
-    url = f"{settings.match_service_url}/api/v1/events/{match_id}"
+    url = f"{settings.match_service_url}/api/v1/events/{quote(match_id, safe='')}"
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             response = await client.get(url)
@@ -49,10 +56,7 @@ async def generate_commentary(event: MatchEvent, xg: float) -> str:
     live play-by-play commentary for a shot or goal.
     """
     if not settings.gemini_api_key:
-        return (
-            f"{event.minute}' — {event.player_name} ({event.team}) "
-            f"fires a {event.event_type} (xG: {xg:.2f})!"
-        )
+        return _fallback_commentary(event, xg)
 
     client = _get_genai_client(settings.gemini_api_key)
 
@@ -75,7 +79,6 @@ async def generate_commentary(event: MatchEvent, xg: float) -> str:
             temperature=0.7,
         ),
     )
-
     start = time.perf_counter()
     try:
         response = await chat.send_message(prompt)
@@ -92,5 +95,5 @@ async def generate_commentary(event: MatchEvent, xg: float) -> str:
         GEMINI_ERRORS.labels(reason=reason).inc()
         raise
     GEMINI_LATENCY.observe(time.perf_counter() - start)
-    return (response.text or "").strip()
-
+    text = (response.text or "").strip()
+    return text or _fallback_commentary(event, xg)

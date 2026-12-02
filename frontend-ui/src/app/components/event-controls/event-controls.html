@@ -1,4 +1,4 @@
-<form class="controls-form" (ngSubmit)="onSubmit()">
+<form class="controls-form" #eventForm="ngForm" (ngSubmit)="eventForm.valid && onSubmit()">
   <div class="fields">
     <label>
       Match ID
@@ -27,11 +27,11 @@
     </label>
     <label>
       Minute
-      <input type="number" name="minute" [(ngModel)]="minute" min="1" max="130" required />
+      <input type="number" name="minute" [(ngModel)]="minute" min="0" max="130" required />
     </label>
   </div>
 
-  <button type="submit" [disabled]="sending()">
+  <button type="submit" [disabled]="sending() || eventForm.invalid">
     {{ sending() ? 'Sending...' : 'Send Match Event' }}
   </button>
 </form>

@@ -5,9 +5,9 @@ import jakarta.validation.constraints.*;
 
 // Inbound API payload
 public record MatchEventRequest(
-        @NotBlank String matchId,
-        @NotBlank String team,
-        @NotBlank String playerName,
+        @NotBlank @Size(max = 255) String matchId,
+        @NotBlank @Size(max = 255) String team,
+        @NotBlank @Size(max = 255) String playerName,
         @NotNull EventType eventType,
         @NotNull @DecimalMin("0.0") @DecimalMax("100.0") Double x,
         @NotNull @DecimalMin("0.0") @DecimalMax("100.0") Double y,
