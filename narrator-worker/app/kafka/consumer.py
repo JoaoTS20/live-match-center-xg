@@ -69,7 +69,11 @@ async def consume_events() -> None:
                     mode = "error_fallback"
 
                 match_commentary = MatchCommentary.from_event(event, xg, commentary)
-                await producer.publish(match_commentary)
+                try:
+                    await producer.publish(match_commentary)
+                except Exception as exc:
+                    logger.error("Failed to publish commentary for %s: %s", event.id, exc)
+                    continue
                 EVENTS_PROCESSED.labels(event_type=event.event_type, mode=mode).inc()
 
                 logger.info(

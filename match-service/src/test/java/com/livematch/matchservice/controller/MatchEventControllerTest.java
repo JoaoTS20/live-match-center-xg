@@ -73,5 +73,26 @@ class MatchEventControllerTest {
                 .andExpect(jsonPath("$.title").value("Invalid Match Event"))
                 .andExpect(jsonPath("$.errors.x").exists());
     }
+
+    @Test
+    void createEvent_withOversizedMatchId_returns400ProblemDetail() throws Exception {
+        String tooLong = "a".repeat(256);
+        mockMvc.perform(post("/api/v1/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "matchId": "%s",
+                                  "team": "Benfica",
+                                  "playerName": "Pavlidis",
+                                  "eventType": "SHOT",
+                                  "x": 88.5,
+                                  "y": 48.0,
+                                  "minute": 64
+                                }
+                                """.formatted(tooLong)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Match Event"))
+                .andExpect(jsonPath("$.errors.matchId").exists());
+    }
 }
 

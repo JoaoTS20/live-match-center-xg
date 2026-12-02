@@ -17,7 +17,12 @@ def calculate_xg(x: float, y: float) -> float:
 
     half_goal = GOAL_WIDTH_M / 2.0
     if dx == 0.0:
-        angle = math.pi / 2.0 if dy <= half_goal else 0.0
+        if dy < half_goal:
+            angle = math.pi
+        elif dy == half_goal:
+            angle = math.pi / 2.0
+        else:
+            angle = 0.0
     else:
         angle = abs(
             math.atan2(dy + half_goal, dx) - math.atan2(dy - half_goal, dx)

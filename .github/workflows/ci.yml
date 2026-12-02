@@ -88,9 +88,10 @@ jobs:
           cache: npm
           cache-dependency-path: frontend-ui/package-lock.json
 
-      - name: Install dependencies & verify production build
+      - name: Install dependencies & verify tests and production build
         run: |
           npm ci
+          npm test -- --watch=false
           npm run build
 
   # ---------------------------------------------------------------------------

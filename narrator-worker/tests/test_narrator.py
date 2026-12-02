@@ -86,6 +86,41 @@ async def test_generate_commentary_calls_gemini_async_when_api_key_present(monke
     assert result == "What a strike by Pavlidis! High xG chance at 0.32!"
     mock_chat.send_message.assert_awaited_once()
 
+
+@pytest.mark.asyncio
+async def test_generate_commentary_falls_back_when_gemini_returns_empty(monkeypatch):
+    monkeypatch.setattr("app.services.narrator.settings.gemini_api_key", "test-key")
+
+    mock_chat = MagicMock()
+    mock_chat.send_message = AsyncMock(return_value=SimpleNamespace(text="   "))
+    mock_client = MagicMock()
+    mock_client.aio.chats.create.return_value = mock_chat
+
+    with patch("app.services.narrator.genai.Client", return_value=mock_client):
+        result = await generate_commentary(_sample_event(), 0.32)
+
+    assert "Pavlidis" in result
+    assert "0.32" in result
+
+
+@pytest.mark.asyncio
+async def test_get_match_history_url_encodes_match_id():
+    mock_response = MagicMock()
+    mock_response.json.return_value = []
+    mock_response.raise_for_status.return_value = None
+
+    mock_http_client = AsyncMock()
+    mock_http_client.get.return_value = mock_response
+
+    mock_cm = AsyncMock()
+    mock_cm.__aenter__.return_value = mock_http_client
+
+    with patch("app.services.narrator.httpx.AsyncClient", return_value=mock_cm):
+        await get_match_history("../../actuator/caches")
+
+    called_url = mock_http_client.get.call_args.args[0]
+    assert called_url.endswith("/api/v1/events/..%2F..%2Factuator%2Fcaches")
+
 @pytest.fixture(autouse=True)
 def clear_genai_client_cache():
     _get_genai_client.cache_clear()
